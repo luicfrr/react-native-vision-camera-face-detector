@@ -1,0 +1,54 @@
+# Publishes the package to npm when a version tag is pushed (`yarn release`
+# bumps the version, pushes the tag and creates the GitHub release).
+#
+# Authentication uses npm trusted publishing (OIDC), so no npm token is needed.
+# The trusted publisher configured on npmjs.com must point to this file name.
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write # required by npm trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # bundled npm must be >= 11.5.1
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that the tag matches package.json
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --ignore-scripts
+
+      - name: Build
+        run: yarn prepare
+
+      - name: Typecheck
+        run: yarn typescript
+
+      # Pre-releases (e.g. 2.2.0-0) go to the `next` dist-tag. Stable versions
+      # don't set a tag on purpose: npm then refuses to move `latest` backwards
+      # if an older line (e.g. 1.x) is released.
+      - name: Publish
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) npm publish --ignore-scripts --tag next ;;
+            *) npm publish --ignore-scripts ;;
+          esac
