@@ -9,6 +9,12 @@ on:
   push:
     tags:
       - 'v*'
+  # Publishes an existing tag again, e.g. when its first run failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish (e.g. v2.1.1)
+        required: true
 
 permissions:
   contents: read
@@ -17,20 +23,25 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
+      # Don't set `registry-url`: it writes an .npmrc that needs NODE_AUTH_TOKEN,
+      # and yarn 1 fails when that variable is missing.
       - uses: actions/setup-node@v7
         with:
           node-version: 24 # bundled npm must be >= 11.5.1
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
       - name: Check that the tag matches package.json
         run: |
           VERSION="$(node -p "require('./package.json').version")"
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $VERSION"
             exit 1
           fi
 
@@ -48,7 +59,7 @@ jobs:
       # if an older line (e.g. 1.x) is released.
       - name: Publish
         run: |
-          case "$GITHUB_REF_NAME" in
+          case "$TAG" in
             *-*) npm publish --ignore-scripts --tag next ;;
             *) npm publish --ignore-scripts ;;
           esac
